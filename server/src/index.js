@@ -1,6 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import { env } from './config/env.js';
+import { connectDB } from './config/db.js';
 import authRoutes from './routes/auth.js';
 
 const app = express();
@@ -19,6 +20,16 @@ app.get('/health', (_req, res) => {
 
 app.use('/auth', authRoutes);
 
-app.listen(env.port, () => {
-  console.log(`TasteMatch server running on port ${env.port}`);
-});
+async function startServer() {
+  try {
+    await connectDB();
+    app.listen(env.port, () => {
+      console.log(`TasteMatch server running on port ${env.port}`);
+    });
+  } catch (err) {
+    console.error('Failed to start server:', err.message);
+    process.exit(1);
+  }
+}
+
+startServer();

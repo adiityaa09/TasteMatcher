@@ -14,6 +14,7 @@ export const env = {
   spotifyClientId: process.env.SPOTIFY_CLIENT_ID || '',
   spotifyClientSecret: process.env.SPOTIFY_CLIENT_SECRET || '',
   spotifyRedirectUri: process.env.SPOTIFY_REDIRECT_URI || 'http://127.0.0.1:5000/auth/callback',
+  mongodbUri: process.env.MONGODB_URI || '',
   clientUrl: process.env.CLIENT_URL || 'http://127.0.0.1:5173',
 };
 
