@@ -1,42 +1,52 @@
-import { Link, useSearchParams } from 'react-router-dom';
+import { useEffect } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import ErrorBanner from '../components/ErrorBanner';
+import { saveDeleteToken } from '../utils/deleteTokens';
 
 export default function AuthCallbackPage() {
   const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+
   const status = searchParams.get('status');
-  const name = searchParams.get('name');
+  const shareId = searchParams.get('shareId');
+  const deleteToken = searchParams.get('deleteToken');
+  const compareWith = searchParams.get('compareWith');
   const message = searchParams.get('message');
 
-  const isSuccess = status === 'success';
+  useEffect(() => {
+    if (status === 'success' && shareId) {
+      if (deleteToken) {
+        saveDeleteToken(shareId, deleteToken);
+      }
+
+      const targetPath = compareWith
+        ? `/compare/${compareWith}/${shareId}`
+        : `/s/${shareId}`;
+      navigate(targetPath, { replace: true });
+    }
+  }, [status, shareId, deleteToken, compareWith, navigate]);
+
+  if (status === 'success' && shareId) {
+    return (
+      <main className="flex min-h-screen flex-col items-center justify-center px-5 py-12">
+        <div className="w-full max-w-md rounded-2xl border border-zinc-800 bg-zinc-900/70 p-6 text-center">
+          <p className="text-sm text-zinc-300">Building your TasteMatch snapshot...</p>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main className="flex min-h-screen flex-col items-center justify-center px-5 py-12">
       <div className="w-full max-w-md space-y-6 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-6 text-center shadow-xl">
-        {isSuccess ? (
-          <>
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-500/15 text-xl text-emerald-400">
-              ✓
-            </div>
-            <div className="space-y-2">
-              <h1 className="text-2xl font-bold text-white">
-                Connected as {name || 'Spotify Listener'}
-              </h1>
-              <p className="text-sm text-zinc-400">
-                Spotify login worked! Your token was used once and discarded.
-                Snapshot creation comes in Step 2.
-              </p>
-            </div>
-          </>
-        ) : (
-          <div className="space-y-4 text-left">
-            <h1 className="text-center text-xl font-bold text-white">
-              Spotify Login Failed
-            </h1>
-            <ErrorBanner
-              message={message || 'Something went wrong during Spotify login.'}
-            />
-          </div>
-        )}
+        <div className="space-y-4 text-left">
+          <h1 className="text-center text-xl font-bold text-white">
+            Spotify Login Failed
+          </h1>
+          <ErrorBanner
+            message={message || 'Something went wrong during Spotify login.'}
+          />
+        </div>
 
         <Link
           to="/"
