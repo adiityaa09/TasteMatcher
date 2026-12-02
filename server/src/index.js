@@ -3,6 +3,7 @@ import cors from 'cors';
 import { env } from './config/env.js';
 import { connectDB } from './config/db.js';
 import authRoutes from './routes/auth.js';
+import snapshotRoutes from './routes/snapshots.js';
 
 const app = express();
 
@@ -19,6 +20,7 @@ app.get('/health', (_req, res) => {
 });
 
 app.use('/auth', authRoutes);
+app.use('/api/snapshots', snapshotRoutes);
 
 async function startServer() {
   try {
