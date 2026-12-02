@@ -2,10 +2,11 @@ import mongoose from 'mongoose';
 
 const artistSchema = new mongoose.Schema(
   {
-    spotifyId: { type: String, required: true },
+    id: { type: String, required: true },
     name: { type: String, required: true },
     image: { type: String, default: '' },
     genres: { type: [String], default: [] },
+    popularity: { type: Number, default: 0 },
     timeRange: {
       type: String,
       enum: ['short_term', 'medium_term', 'long_term'],
@@ -18,10 +19,11 @@ const artistSchema = new mongoose.Schema(
 
 const trackSchema = new mongoose.Schema(
   {
-    spotifyId: { type: String, required: true },
+    id: { type: String, required: true },
     name: { type: String, required: true },
-    artistName: { type: String, required: true },
+    artistNames: { type: [String], default: [] },
     albumImage: { type: String, default: '' },
+    releaseDate: { type: String, default: '' },
     timeRange: {
       type: String,
       enum: ['short_term', 'medium_term', 'long_term'],

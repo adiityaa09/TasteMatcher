@@ -123,7 +123,7 @@ export default function SharePage() {
           <h2 className="text-sm font-semibold text-zinc-200">Top 10 Artists</h2>
           <ol className="space-y-2">
             {artists.map((artist) => (
-              <li key={`${artist.timeRange}-${artist.spotifyId}`} className="flex items-center gap-3 text-sm">
+              <li key={`${artist.timeRange}-${artist.id || artist.spotifyId}`} className="flex items-center gap-3 text-sm">
                 <span className="w-5 text-xs text-zinc-500">{artist.rank}.</span>
                 {artist.image ? (
                   <img
@@ -134,7 +134,12 @@ export default function SharePage() {
                 ) : (
                   <div className="h-9 w-9 rounded-full bg-zinc-800" />
                 )}
-                <span className="truncate text-zinc-100">{artist.name}</span>
+                <div className="min-w-0">
+                  <p className="truncate text-zinc-100">{artist.name}</p>
+                  {typeof artist.popularity === 'number' && (
+                    <p className="text-[11px] text-zinc-500">Popularity: {artist.popularity}</p>
+                  )}
+                </div>
               </li>
             ))}
           </ol>
@@ -144,7 +149,7 @@ export default function SharePage() {
           <h2 className="text-sm font-semibold text-zinc-200">Top 10 Tracks</h2>
           <ol className="space-y-2">
             {tracks.map((track) => (
-              <li key={`${track.timeRange}-${track.spotifyId}`} className="flex items-center gap-3 text-sm">
+              <li key={`${track.timeRange}-${track.id || track.spotifyId}`} className="flex items-center gap-3 text-sm">
                 <span className="w-5 text-xs text-zinc-500">{track.rank}.</span>
                 {track.albumImage ? (
                   <img
@@ -157,7 +162,10 @@ export default function SharePage() {
                 )}
                 <div className="min-w-0">
                   <p className="truncate text-zinc-100">{track.name}</p>
-                  <p className="truncate text-xs text-zinc-400">{track.artistName}</p>
+                  <p className="truncate text-xs text-zinc-400">
+                    {Array.isArray(track.artistNames) ? track.artistNames.join(', ') : track.artistName}
+                    {track.releaseDate ? ` · ${track.releaseDate.slice(0, 4)}` : ''}
+                  </p>
                 </div>
               </li>
             ))}

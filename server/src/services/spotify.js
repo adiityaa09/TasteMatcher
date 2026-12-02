@@ -103,8 +103,9 @@ export function buildGenreCounts(topArtists) {
   const counts = new Map();
 
   for (const artist of topArtists) {
-    if (seenArtists.has(artist.spotifyId)) continue;
-    seenArtists.add(artist.spotifyId);
+    const artistId = artist.id || artist.spotifyId;
+    if (seenArtists.has(artistId)) continue;
+    seenArtists.add(artistId);
 
     for (const genre of artist.genres || []) {
       counts.set(genre, (counts.get(genre) || 0) + 1);
@@ -135,10 +136,11 @@ export async function fetchUserTasteSnapshot(accessToken) {
     const timeRange = TIME_RANGES[rangeIdx];
     items.forEach((artist, idx) => {
       topArtists.push({
-        spotifyId: artist.id,
+        id: artist.id,
         name: artist.name,
         image: artist.images?.[0]?.url || '',
         genres: artist.genres || [],
+        popularity: typeof artist.popularity === 'number' ? artist.popularity : 0,
         timeRange,
         rank: idx + 1,
       });
@@ -150,10 +152,11 @@ export async function fetchUserTasteSnapshot(accessToken) {
     const timeRange = TIME_RANGES[rangeIdx];
     items.forEach((track, idx) => {
       topTracks.push({
-        spotifyId: track.id,
+        id: track.id,
         name: track.name,
-        artistName: (track.artists || []).map((a) => a.name).join(', '),
+        artistNames: (track.artists || []).map((a) => a.name),
         albumImage: track.album?.images?.[0]?.url || '',
+        releaseDate: track.album?.release_date || '',
         timeRange,
         rank: idx + 1,
       });
