@@ -1,4 +1,5 @@
 import express from 'express';
+import { Reveal } from '../models/Reveal.js';
 import { Room } from '../models/Room.js';
 import { Snapshot } from '../models/Snapshot.js';
 import { randomRoomCode, randomToken } from '../utils/ids.js';
@@ -15,7 +16,7 @@ async function createUniqueRoomCode() {
   throw new Error('Could not generate a unique room code.');
 }
 
-function formatPublicRoom(room, currentMemberId, isHost) {
+function formatPublicRoom(room, currentMemberId, isHost, myReveals = []) {
   return {
     name: room.name,
     code: room.code,
@@ -23,6 +24,7 @@ function formatPublicRoom(room, currentMemberId, isHost) {
     maxMembers: 10,
     isHost,
     currentMemberId,
+    myReveals,
     members: room.members.map((m) => ({
       memberId: m.memberId,
       displayName: m.displayName,
@@ -91,7 +93,32 @@ router.get('/:code', async (req, res) => {
       ? room.members.find((m) => m.memberToken === memberToken)
       : null;
 
-    return res.json(formatPublicRoom(room, matchingMember?.memberId || null, isHost));
+    let myReveals = [];
+    if (matchingMember) {
+      const reveals = await Reveal.find({
+        roomCode: code,
+        $or: [
+          { 'memberA.memberId': matchingMember.memberId },
+          { 'memberB.memberId': matchingMember.memberId },
+        ],
+      })
+        .select('revealId memberA memberB metrics.tier1.matchScore createdAt')
+        .lean();
+
+      myReveals = reveals.map((r) => {
+        const partner =
+          r.memberA.memberId === matchingMember.memberId ? r.memberB : r.memberA;
+        return {
+          revealId: r.revealId,
+          partnerMemberId: partner.memberId,
+          partnerName: partner.displayName,
+          matchScore: r.metrics?.tier1?.matchScore ?? 0,
+          createdAt: r.createdAt,
+        };
+      });
+    }
+
+    return res.json(formatPublicRoom(room, matchingMember?.memberId || null, isHost, myReveals));
   } catch (err) {
     console.error('Fetch room error:', err.message);
     return res.status(500).json({ error: 'Failed to load room.' });
@@ -249,8 +276,14 @@ router.delete('/:code/members/:memberId', async (req, res) => {
     room.members.splice(targetIndex, 1);
     await room.save();
 
-    // Delete the member's Snapshot data too when they leave / are removed
-    await Snapshot.deleteOne({ shareId: target.snapshotShareId });
+    // Delete the member's Snapshot and any private Reveals involving them
+    await Promise.all([
+      Snapshot.deleteOne({ shareId: target.snapshotShareId }),
+      Reveal.deleteMany({
+        roomCode: code,
+        $or: [{ 'memberA.memberId': memberId }, { 'memberB.memberId': memberId }],
+      }),
+    ]);
 
     return res.json({ ok: true, removedMemberId: memberId });
   } catch (err) {
@@ -282,10 +315,11 @@ router.delete('/:code', async (req, res) => {
     }
 
     const shareIds = room.members.map((m) => m.snapshotShareId);
-    await Room.deleteOne({ _id: room._id });
-    if (shareIds.length > 0) {
-      await Snapshot.deleteMany({ shareId: { $in: shareIds } });
-    }
+    await Promise.all([
+      Room.deleteOne({ _id: room._id }),
+      Reveal.deleteMany({ roomCode: code }),
+      shareIds.length > 0 ? Snapshot.deleteMany({ shareId: { $in: shareIds } }) : Promise.resolve(),
+    ]);
 
     return res.json({ ok: true });
   } catch (err) {

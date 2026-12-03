@@ -5,6 +5,7 @@ import { connectDB } from './config/db.js';
 import authRoutes from './routes/auth.js';
 import snapshotRoutes from './routes/snapshots.js';
 import roomRoutes from './routes/rooms.js';
+import revealRoutes from './routes/reveals.js';
 
 const app = express();
 
@@ -24,6 +25,7 @@ app.get('/health', (_req, res) => {
 app.use('/auth', authRoutes);
 app.use('/api/snapshots', snapshotRoutes);
 app.use('/api/rooms', roomRoutes);
+app.use('/api/reveals', revealRoutes);
 
 async function startServer() {
   try {
