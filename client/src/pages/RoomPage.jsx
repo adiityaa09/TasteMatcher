@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { API_URL } from '../api/config';
+import { createRevealApi } from '../api/reveals';
 import { deleteRoomApi, fetchRoom, removeRoomMemberApi } from '../api/rooms';
 import ErrorBanner from '../components/ErrorBanner';
 import Tier2UploadCard from '../components/Tier2UploadCard';
@@ -16,6 +17,7 @@ export default function RoomPage() {
   const [consentChecked, setConsentChecked] = useState(false);
   const [copied, setCopied] = useState(false);
   const [busyAction, setBusyAction] = useState(false);
+  const [revealingId, setRevealingId] = useState('');
 
   const loadRoom = useCallback(async () => {
     setLoading(true);
@@ -77,6 +79,19 @@ export default function RoomPage() {
       setError(err.message);
     } finally {
       setBusyAction(false);
+    }
+  }
+
+  async function handleRevealMatch(targetMemberId) {
+    if (!room) return;
+    setRevealingId(targetMemberId);
+    setError('');
+    try {
+      const data = await createRevealApi(room.code, targetMemberId);
+      navigate(`/room/${room.code}/reveal/${data.revealId}`);
+    } catch (err) {
+      setError(err.message);
+      setRevealingId('');
     }
   }
 
@@ -246,6 +261,16 @@ export default function RoomPage() {
                   </div>
 
                   <div className="flex items-center gap-2">
+                    {isJoined && !isMe && (
+                      <button
+                        type="button"
+                        disabled={Boolean(revealingId) || busyAction}
+                        onClick={() => handleRevealMatch(member.memberId)}
+                        className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 transition hover:bg-emerald-400 disabled:opacity-50"
+                      >
+                        {revealingId === member.memberId ? 'Computing...' : 'Reveal our match'}
+                      </button>
+                    )}
                     {room.isHost && !isMe && (
                       <button
                         type="button"
@@ -263,6 +288,24 @@ export default function RoomPage() {
           </ul>
         )}
       </section>
+
+      {isJoined && room.myReveals?.length > 0 && (
+        <section className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-5 space-y-3">
+          <h2 className="text-sm font-semibold text-zinc-200">Your Unlocked Reveals</h2>
+          <div className="space-y-2">
+            {room.myReveals.map((rev) => (
+              <Link
+                key={rev.revealId}
+                to={`/room/${room.code}/reveal/${rev.revealId}`}
+                className="flex items-center justify-between rounded-xl border border-zinc-800 bg-zinc-950/70 px-3.5 py-2.5 text-sm hover:border-emerald-500/40"
+              >
+                <span className="text-zinc-200">You × {rev.partnerName}</span>
+                <span className="font-semibold text-emerald-400">{rev.matchScore}% match →</span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
 
       {room.isHost && (
         <div className="flex justify-end">
