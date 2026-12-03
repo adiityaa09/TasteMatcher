@@ -1,12 +1,22 @@
 import express from 'express';
+import rateLimit from 'express-rate-limit';
 import { Reveal } from '../models/Reveal.js';
 import { Room } from '../models/Room.js';
 import { Snapshot } from '../models/Snapshot.js';
 import { computePairMetrics } from '../services/compare.js';
+import { generateRevealStory } from '../services/llm.js';
 import { randomId } from '../utils/ids.js';
 
 const router = express.Router();
 const ID_REGEX = /^[A-Za-z0-9]{8}$/;
+
+const aiRateLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 6,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many AI story requests. Please wait a minute and try again.' },
+});
 
 async function createUniqueRevealId() {
   for (let attempt = 0; attempt < 5; attempt += 1) {
@@ -164,6 +174,51 @@ router.get('/:revealId', async (req, res) => {
   } catch (err) {
     console.error('Get reveal error:', err.message);
     return res.status(500).json({ error: 'Failed to load reveal.' });
+  }
+});
+
+/**
+ * POST /api/reveals/:revealId/story
+ * Generate (or regenerate, rate-limited) the AI storyteller summary and cache it.
+ */
+router.post('/:revealId/story', aiRateLimiter, async (req, res) => {
+  const { revealId } = req.params;
+  if (!ID_REGEX.test(revealId)) {
+    return res.status(400).json({ error: 'Invalid reveal ID.' });
+  }
+
+  const memberToken = req.get('x-member-token') || '';
+  const regenerate = req.body?.regenerate === true;
+
+  try {
+    const reveal = await Reveal.findOne({ revealId });
+    if (!reveal) {
+      return res.status(404).json({ error: 'Reveal not found.' });
+    }
+
+    const role = await authorizeRevealParticipant(reveal, memberToken);
+    if (!role) {
+      return res.status(403).json({
+        error: 'Only the two people in this reveal can generate its story.',
+      });
+    }
+
+    if (reveal.aiStory && !regenerate) {
+      return res.json({ aiStory: reveal.aiStory, cached: true });
+    }
+
+    const aiStory = await generateRevealStory(reveal);
+
+    // Cache non-fallback AI results in MongoDB
+    if (!aiStory.isFallback) {
+      reveal.aiStory = aiStory;
+      await reveal.save();
+    }
+
+    return res.json({ aiStory, cached: false });
+  } catch (err) {
+    console.error('Generate reveal story error:', err.message);
+    return res.status(500).json({ error: 'Failed to generate AI story.' });
   }
 });
 

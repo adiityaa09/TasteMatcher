@@ -31,3 +31,19 @@ export async function fetchPrivateRevealApi(roomCode, revealId) {
   });
   return parseJsonOrThrow(response, 'Could not load reveal.');
 }
+
+export async function generateRevealStoryApi(roomCode, revealId, regenerate = false) {
+  const member = getRoomMember(roomCode);
+  const response = await fetch(
+    `${API_URL}/api/reveals/${encodeURIComponent(revealId)}/story`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-member-token': member?.memberToken || '',
+      },
+      body: JSON.stringify({ regenerate }),
+    }
+  );
+  return parseJsonOrThrow(response, 'Could not generate AI story.');
+}
