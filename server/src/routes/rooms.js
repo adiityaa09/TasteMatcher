@@ -1,0 +1,183 @@
+import express from 'express';
+import { Room } from '../models/Room.js';
+import { Snapshot } from '../models/Snapshot.js';
+import { randomRoomCode, randomToken } from '../utils/ids.js';
+
+const router = express.Router();
+const ROOM_CODE_REGEX = /^[A-Z0-9]{6}$/;
+
+async function createUniqueRoomCode() {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const candidate = randomRoomCode();
+    const exists = await Room.exists({ code: candidate });
+    if (!exists) return candidate;
+  }
+  throw new Error('Could not generate a unique room code.');
+}
+
+function formatPublicRoom(room, currentMemberId, isHost) {
+  return {
+    name: room.name,
+    code: room.code,
+    memberCount: room.members.length,
+    maxMembers: 10,
+    isHost,
+    currentMemberId,
+    members: room.members.map((m) => ({
+      memberId: m.memberId,
+      displayName: m.displayName,
+      snapshotShareId: m.snapshotShareId,
+      hasTier2: Boolean(m.tier2Stats),
+      tier2Year: m.tier2Stats?.year || null,
+      joinedAt: m.joinedAt,
+    })),
+    createdAt: room.createdAt,
+  };
+}
+
+/**
+ * POST /api/rooms
+ * Create a new TasteParty room (returns code and secret hostToken).
+ */
+router.post('/', async (req, res) => {
+  const rawName = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+  if (!rawName || rawName.length > 60) {
+    return res.status(400).json({ error: 'Room name must be between 1 and 60 characters.' });
+  }
+
+  try {
+    const code = await createUniqueRoomCode();
+    const hostToken = randomToken();
+
+    const room = await Room.create({
+      name: rawName,
+      code,
+      hostToken,
+      members: [],
+    });
+
+    return res.status(201).json({
+      name: room.name,
+      code: room.code,
+      hostToken,
+    });
+  } catch (err) {
+    console.error('Create room error:', err.message);
+    return res.status(500).json({ error: 'Failed to create room.' });
+  }
+});
+
+/**
+ * GET /api/rooms/:code
+ * Fetch room details + member list (plus caller role if tokens provided).
+ */
+router.get('/:code', async (req, res) => {
+  const code = String(req.params.code || '').toUpperCase();
+  if (!ROOM_CODE_REGEX.test(code)) {
+    return res.status(400).json({ error: 'Invalid room code format.' });
+  }
+
+  const hostToken = req.get('x-host-token') || '';
+  const memberToken = req.get('x-member-token') || '';
+
+  try {
+    const room = await Room.findOne({ code }).select('+hostToken +members.memberToken').lean();
+    if (!room) {
+      return res.status(404).json({ error: 'Room not found.' });
+    }
+
+    const isHost = Boolean(hostToken && room.hostToken === hostToken);
+    const matchingMember = memberToken
+      ? room.members.find((m) => m.memberToken === memberToken)
+      : null;
+
+    return res.json(formatPublicRoom(room, matchingMember?.memberId || null, isHost));
+  } catch (err) {
+    console.error('Fetch room error:', err.message);
+    return res.status(500).json({ error: 'Failed to load room.' });
+  }
+});
+
+/**
+ * DELETE /api/rooms/:code/members/:memberId
+ * Member can leave & delete their data (via x-member-token) OR host can remove a member (via x-host-token).
+ */
+router.delete('/:code/members/:memberId', async (req, res) => {
+  const code = String(req.params.code || '').toUpperCase();
+  const { memberId } = req.params;
+
+  if (!ROOM_CODE_REGEX.test(code) || !memberId) {
+    return res.status(400).json({ error: 'Invalid room code or member ID.' });
+  }
+
+  const hostToken = req.get('x-host-token') || '';
+  const memberToken = req.get('x-member-token') || '';
+
+  try {
+    const room = await Room.findOne({ code }).select('+hostToken +members.memberToken');
+    if (!room) {
+      return res.status(404).json({ error: 'Room not found.' });
+    }
+
+    const targetIndex = room.members.findIndex((m) => m.memberId === memberId);
+    if (targetIndex === -1) {
+      return res.status(404).json({ error: 'Member not found in this room.' });
+    }
+
+    const target = room.members[targetIndex];
+    const isHost = Boolean(hostToken && room.hostToken === hostToken);
+    const isSelf = Boolean(memberToken && target.memberToken === memberToken);
+
+    if (!isHost && !isSelf) {
+      return res.status(403).json({ error: 'Not authorized to remove this member.' });
+    }
+
+    room.members.splice(targetIndex, 1);
+    await room.save();
+
+    // Delete the member's Snapshot data too when they leave / are removed
+    await Snapshot.deleteOne({ shareId: target.snapshotShareId });
+
+    return res.json({ ok: true, removedMemberId: memberId });
+  } catch (err) {
+    console.error('Remove member error:', err.message);
+    return res.status(500).json({ error: 'Failed to remove member.' });
+  }
+});
+
+/**
+ * DELETE /api/rooms/:code
+ * Host deletes the entire room.
+ */
+router.delete('/:code', async (req, res) => {
+  const code = String(req.params.code || '').toUpperCase();
+  if (!ROOM_CODE_REGEX.test(code)) {
+    return res.status(400).json({ error: 'Invalid room code format.' });
+  }
+
+  const hostToken = req.get('x-host-token') || '';
+
+  try {
+    const room = await Room.findOne({ code }).select('+hostToken');
+    if (!room) {
+      return res.status(404).json({ error: 'Room not found.' });
+    }
+
+    if (!hostToken || room.hostToken !== hostToken) {
+      return res.status(403).json({ error: 'Only the room host can delete this room.' });
+    }
+
+    const shareIds = room.members.map((m) => m.snapshotShareId);
+    await Room.deleteOne({ _id: room._id });
+    if (shareIds.length > 0) {
+      await Snapshot.deleteMany({ shareId: { $in: shareIds } });
+    }
+
+    return res.json({ ok: true });
+  } catch (err) {
+    console.error('Delete room error:', err.message);
+    return res.status(500).json({ error: 'Failed to delete room.' });
+  }
+});
+
+export default router;

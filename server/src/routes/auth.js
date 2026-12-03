@@ -1,32 +1,24 @@
-import crypto from 'node:crypto';
 import express from 'express';
 import { env } from '../config/env.js';
+import { Room } from '../models/Room.js';
 import { Snapshot } from '../models/Snapshot.js';
 import {
   buildSpotifyAuthUrl,
   exchangeCodeForToken,
   fetchUserTasteSnapshot,
 } from '../services/spotify.js';
+import { randomId, randomToken } from '../utils/ids.js';
 
 const router = express.Router();
 
 // Short-lived in-memory OAuth state store (CSRF protection, 10-minute TTL)
 const pendingStates = new Map();
 const STATE_TTL_MS = 10 * 60 * 1000;
-const SHARE_ID_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
-
-function generateShareId() {
-  const bytes = crypto.randomBytes(8);
-  let id = '';
-  for (let i = 0; i < 8; i += 1) {
-    id += SHARE_ID_CHARS[bytes[i] % SHARE_ID_CHARS.length];
-  }
-  return id;
-}
+const ROOM_CODE_REGEX = /^[A-Z0-9]{6}$/;
 
 async function createUniqueShareId() {
   for (let attempt = 0; attempt < 5; attempt += 1) {
-    const candidate = generateShareId();
+    const candidate = randomId(8);
     const exists = await Snapshot.exists({ shareId: candidate });
     if (!exists) return candidate;
   }
@@ -42,28 +34,62 @@ function cleanupExpiredStates() {
   }
 }
 
-function redirectWithError(res, message) {
+function redirectWithError(res, message, roomCode = '') {
   const params = new URLSearchParams({
     status: 'error',
     message,
   });
+  if (roomCode) {
+    params.set('roomCode', roomCode);
+  }
   return res.redirect(`${env.clientUrl}/auth/callback?${params.toString()}`);
 }
 
 /**
  * GET /auth/login
- * Starts Spotify Authorization Code flow.
+ * Starts Spotify Authorization Code flow (standalone or joining a room with consent).
  */
-router.get('/login', (req, res) => {
+router.get('/login', async (req, res) => {
   try {
     cleanupExpiredStates();
-    const state = crypto.randomBytes(16).toString('hex');
+
     const compareWith =
       typeof req.query.compareWith === 'string' && /^[A-Za-z0-9]{8}$/.test(req.query.compareWith)
         ? req.query.compareWith
         : '';
 
-    pendingStates.set(state, { createdAt: Date.now(), compareWith });
+    const rawRoomCode =
+      typeof req.query.roomCode === 'string' ? req.query.roomCode.trim().toUpperCase() : '';
+    const consentAccepted = req.query.consent === 'true';
+
+    if (rawRoomCode) {
+      if (!ROOM_CODE_REGEX.test(rawRoomCode)) {
+        return redirectWithError(res, 'Invalid room code.');
+      }
+      if (!consentAccepted) {
+        return redirectWithError(
+          res,
+          'You must accept the room comparison consent before joining.',
+          rawRoomCode
+        );
+      }
+
+      const room = await Room.findOne({ code: rawRoomCode }).lean();
+      if (!room) {
+        return redirectWithError(res, 'Room not found.');
+      }
+      if (room.members.length >= 10) {
+        return redirectWithError(res, 'This room is already full (10/10 members).', rawRoomCode);
+      }
+    }
+
+    const state = randomToken(16);
+    pendingStates.set(state, {
+      createdAt: Date.now(),
+      compareWith,
+      roomCode: rawRoomCode,
+      consent: consentAccepted,
+    });
 
     const authUrl = buildSpotifyAuthUrl(state);
     return res.redirect(authUrl);
@@ -75,7 +101,7 @@ router.get('/login', (req, res) => {
 
 /**
  * GET /auth/callback
- * Exchanges code once, fetches Spotify taste data, saves Snapshot, discards token.
+ * Exchanges code once, fetches Spotify taste data, saves Snapshot (and joins Room if requested).
  */
 router.get('/callback', async (req, res) => {
   const { code, state, error } = req.query;
@@ -101,7 +127,7 @@ router.get('/callback', async (req, res) => {
     const tasteData = await fetchUserTasteSnapshot(accessToken);
 
     const shareId = await createUniqueShareId();
-    const deleteToken = crypto.randomBytes(24).toString('hex');
+    const deleteToken = randomToken(24);
 
     await Snapshot.create({
       shareId,
@@ -119,14 +145,44 @@ router.get('/callback', async (req, res) => {
       deleteToken,
     });
 
-    if (stateEntry.compareWith) {
+    if (stateEntry.roomCode && stateEntry.consent) {
+      const room = await Room.findOne({ code: stateEntry.roomCode });
+      if (!room) {
+        await Snapshot.deleteOne({ shareId });
+        return redirectWithError(res, 'That room no longer exists.');
+      }
+      if (room.members.length >= 10) {
+        await Snapshot.deleteOne({ shareId });
+        return redirectWithError(res, 'This room just reached its 10-member limit.', room.code);
+      }
+
+      const memberId = randomId(8);
+      const memberToken = randomToken(24);
+
+      room.members.push({
+        memberId,
+        displayName: tasteData.displayName,
+        snapshotShareId: shareId,
+        consentAccepted: true,
+        memberToken,
+      });
+      await room.save();
+
+      params.set('roomCode', room.code);
+      params.set('memberId', memberId);
+      params.set('memberToken', memberToken);
+    } else if (stateEntry.compareWith) {
       params.set('compareWith', stateEntry.compareWith);
     }
 
     return res.redirect(`${env.clientUrl}/auth/callback?${params.toString()}`);
   } catch (err) {
     console.error('Auth callback error:', err.message);
-    return redirectWithError(res, 'Failed to create your Spotify snapshot. Please try again.');
+    return redirectWithError(
+      res,
+      'Failed to fetch your Spotify data. Please try again.',
+      stateEntry.roomCode
+    );
   }
 });
 
