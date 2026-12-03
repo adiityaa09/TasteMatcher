@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { API_URL } from '../api/config';
 import { deleteRoomApi, fetchRoom, removeRoomMemberApi } from '../api/rooms';
 import ErrorBanner from '../components/ErrorBanner';
+import Tier2UploadCard from '../components/Tier2UploadCard';
 import { removeHostToken, removeRoomMember } from '../utils/roomTokens';
 
 export default function RoomPage() {
@@ -118,6 +119,7 @@ export default function RoomPage() {
   }
 
   const isJoined = Boolean(room.currentMemberId);
+  const currentMember = room.members.find((m) => m.memberId === room.currentMemberId);
   const isFull = room.memberCount >= room.maxMembers;
 
   return (
@@ -188,6 +190,15 @@ export default function RoomPage() {
             </>
           )}
         </section>
+      )}
+
+      {isJoined && (
+        <Tier2UploadCard
+          roomCode={room.code}
+          memberId={room.currentMemberId}
+          currentYear={currentMember?.tier2Year}
+          onSaved={loadRoom}
+        />
       )}
 
       <section className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-5 space-y-4">

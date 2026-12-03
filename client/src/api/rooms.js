@@ -53,3 +53,19 @@ export async function deleteRoomApi(code) {
   });
   return parseJsonOrThrow(response, 'Failed to delete room.');
 }
+
+export async function saveTier2StatsApi(code, memberId, aggregates) {
+  const member = getRoomMember(code);
+  const response = await fetch(
+    `${API_URL}/api/rooms/${encodeURIComponent(code)}/members/${encodeURIComponent(memberId)}/tier2`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-member-token': member?.memberToken || '',
+      },
+      body: JSON.stringify(aggregates),
+    }
+  );
+  return parseJsonOrThrow(response, 'Failed to save extended listening stats.');
+}
