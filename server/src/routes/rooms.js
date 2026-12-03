@@ -98,6 +98,120 @@ router.get('/:code', async (req, res) => {
   }
 });
 
+function validateTier2Aggregates(body) {
+  if (!body || typeof body !== 'object') return 'Invalid payload.';
+
+  const year = Number(body.year);
+  if (!Number.isInteger(year) || year < 2006 || year > 2035) {
+    return 'Invalid year.';
+  }
+
+  const totalMinutes = Number(body.totalMinutes);
+  const skipRate = Number(body.skipRate);
+  const uniqueArtistsCount = Number(body.uniqueArtistsCount);
+  const newArtistsCount = Number(body.newArtistsCount);
+  const longestStreakDays = Number(body.longestStreakDays);
+
+  if (!Number.isFinite(totalMinutes) || totalMinutes < 0) return 'Invalid totalMinutes.';
+  if (!Number.isFinite(skipRate) || skipRate < 0 || skipRate > 100) return 'Invalid skipRate.';
+  if (!Number.isInteger(uniqueArtistsCount) || uniqueArtistsCount < 0) return 'Invalid uniqueArtistsCount.';
+  if (!Number.isInteger(newArtistsCount) || newArtistsCount < 0) return 'Invalid newArtistsCount.';
+  if (!Number.isInteger(longestStreakDays) || longestStreakDays < 0 || longestStreakDays > 366) {
+    return 'Invalid longestStreakDays.';
+  }
+
+  if (
+    !Array.isArray(body.playsByHour) ||
+    body.playsByHour.length !== 24 ||
+    !body.playsByHour.every((n) => Number.isInteger(n) && n >= 0)
+  ) {
+    return 'playsByHour must be 24 non-negative integers.';
+  }
+
+  if (!Array.isArray(body.topArtistsByMinutes) || body.topArtistsByMinutes.length > 10) {
+    return 'topArtistsByMinutes must have at most 10 entries.';
+  }
+  const topArtistsByMinutes = body.topArtistsByMinutes.map((a) => ({
+    name: String(a?.name || '').trim().slice(0, 120),
+    minutes: Math.max(0, Math.round(Number(a?.minutes) || 0)),
+  }));
+  if (topArtistsByMinutes.some((a) => !a.name)) {
+    return 'Each top artist must have a name.';
+  }
+
+  if (!Array.isArray(body.topTracksByPlays) || body.topTracksByPlays.length > 10) {
+    return 'topTracksByPlays must have at most 10 entries.';
+  }
+  const topTracksByPlays = body.topTracksByPlays.map((t) => ({
+    name: String(t?.name || '').trim().slice(0, 160),
+    artistName: String(t?.artistName || '').trim().slice(0, 120),
+    plays: Math.max(0, Math.round(Number(t?.plays) || 0)),
+  }));
+  if (topTracksByPlays.some((t) => !t.name || !t.artistName)) {
+    return 'Each top track must have a name and artistName.';
+  }
+
+  return {
+    value: {
+      year,
+      totalMinutes: Math.round(totalMinutes),
+      topArtistsByMinutes,
+      topTracksByPlays,
+      playsByHour: body.playsByHour,
+      skipRate: Math.round(skipRate * 10) / 10,
+      uniqueArtistsCount,
+      newArtistsCount,
+      longestStreakDays,
+    },
+  };
+}
+
+/**
+ * POST /api/rooms/:code/members/:memberId/tier2
+ * Store browser-computed Tier 2 extended history aggregates on a member profile.
+ */
+router.post('/:code/members/:memberId/tier2', async (req, res) => {
+  const code = String(req.params.code || '').toUpperCase();
+  const { memberId } = req.params;
+
+  if (!ROOM_CODE_REGEX.test(code) || !memberId) {
+    return res.status(400).json({ error: 'Invalid room code or member ID.' });
+  }
+
+  const memberToken = req.get('x-member-token') || '';
+  if (!memberToken) {
+    return res.status(401).json({ error: 'Missing member token.' });
+  }
+
+  const validation = validateTier2Aggregates(req.body);
+  if (typeof validation === 'string') {
+    return res.status(400).json({ error: validation });
+  }
+
+  try {
+    const room = await Room.findOne({ code }).select('+members.memberToken');
+    if (!room) {
+      return res.status(404).json({ error: 'Room not found.' });
+    }
+
+    const member = room.members.find((m) => m.memberId === memberId);
+    if (!member) {
+      return res.status(404).json({ error: 'Member not found in this room.' });
+    }
+    if (member.memberToken !== memberToken) {
+      return res.status(403).json({ error: 'Not authorized to update this member.' });
+    }
+
+    member.tier2Stats = validation.value;
+    await room.save();
+
+    return res.json({ ok: true, tier2Stats: member.tier2Stats });
+  } catch (err) {
+    console.error('Save Tier 2 error:', err.message);
+    return res.status(500).json({ error: 'Failed to save extended history stats.' });
+  }
+});
+
 /**
  * DELETE /api/rooms/:code/members/:memberId
  * Member can leave & delete their data (via x-member-token) OR host can remove a member (via x-host-token).
