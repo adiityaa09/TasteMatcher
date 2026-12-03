@@ -167,3 +167,96 @@ export async function fetchUserTasteSnapshot(accessToken) {
 
   return { displayName, topArtists, topTracks, genres };
 }
+
+let cachedAppToken = '';
+let cachedAppTokenExpiresAt = 0;
+
+/**
+ * Fetch a backend-only Client Credentials token for public catalog search
+ * (never associated with any user).
+ */
+async function getAppAccessToken() {
+  if (cachedAppToken && Date.now() < cachedAppTokenExpiresAt) {
+    return cachedAppToken;
+  }
+
+  assertSpotifyEnv();
+  const basicAuth = Buffer.from(
+    `${env.spotifyClientId}:${env.spotifyClientSecret}`
+  ).toString('base64');
+
+  const response = await fetch(SPOTIFY_TOKEN_URL, {
+    method: 'POST',
+    headers: {
+      Authorization: `Basic ${basicAuth}`,
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: 'grant_type=client_credentials',
+  });
+
+  if (!response.ok) {
+    throw new Error(`Spotify client credentials failed (${response.status})`);
+  }
+
+  const data = await response.json();
+  cachedAppToken = data.access_token;
+  cachedAppTokenExpiresAt = Date.now() + Math.max(60, (data.expires_in || 3600) - 60) * 1000;
+  return cachedAppToken;
+}
+
+/**
+ * Verify a song exists on Spotify via /v1/search.
+ * Returns verified track metadata or null if not found (dropped).
+ */
+export async function verifySpotifyTrack(songName, artistName) {
+  const cleanName = String(songName || '').trim();
+  const cleanArtist = String(artistName || '').trim();
+  if (!cleanName || !cleanArtist) return null;
+
+  try {
+    const token = await getAppAccessToken();
+    const query = `track:${cleanName} artist:${cleanArtist}`;
+    const url = `${SPOTIFY_API_BASE}/search?q=${encodeURIComponent(query)}&type=track&limit=1`;
+
+    const response = await fetch(url, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+
+    if (!response.ok) return null;
+    const data = await response.json();
+    let item = data.tracks?.items?.[0];
+
+    // Fallback to unfielded search only if at least the track title matches loosely
+    if (!item) {
+      const fallbackUrl = `${SPOTIFY_API_BASE}/search?q=${encodeURIComponent(
+        `${cleanName} ${cleanArtist}`
+      )}&type=track&limit=1`;
+      const fallbackRes = await fetch(fallbackUrl, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (fallbackRes.ok) {
+        const fallbackData = await fallbackRes.json();
+        const candidate = fallbackData.tracks?.items?.[0];
+        if (
+          candidate &&
+          candidate.name.toLowerCase().includes(cleanName.toLowerCase().slice(0, 8))
+        ) {
+          item = candidate;
+        }
+      }
+    }
+
+    if (!item) return null;
+
+    return {
+      id: item.id,
+      name: item.name,
+      artistNames: (item.artists || []).map((a) => a.name),
+      albumImage: item.album?.images?.[0]?.url || '',
+      spotifyUrl: item.external_urls?.spotify || '',
+      verified: true,
+    };
+  } catch {
+    return null;
+  }
+}
