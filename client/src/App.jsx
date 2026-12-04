@@ -3,6 +3,7 @@ import HomePage from './pages/HomePage';
 import AuthCallbackPage from './pages/AuthCallbackPage';
 import SharePage from './pages/SharePage';
 import RoomPage from './pages/RoomPage';
+import RevealPage from './pages/RevealPage';
 
 export default function App() {
   return (
@@ -13,6 +14,7 @@ export default function App() {
           <Route path="/auth/callback" element={<AuthCallbackPage />} />
           <Route path="/s/:shareId" element={<SharePage />} />
           <Route path="/room/:code" element={<RoomPage />} />
+          <Route path="/room/:code/reveal/:revealId" element={<RevealPage />} />
         </Routes>
       </div>
     </BrowserRouter>
