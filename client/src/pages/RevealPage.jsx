@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { fetchPrivateRevealApi, generateRevealStoryApi } from '../api/reveals';
+import {
+  fetchPrivateRevealApi,
+  generateRevealStoryApi,
+  updateRevealShareApi,
+} from '../api/reveals';
 import ErrorBanner from '../components/ErrorBanner';
 import RevealStoryDeck from '../components/reveal/RevealStoryDeck';
 
@@ -11,6 +15,7 @@ export default function RevealPage() {
   const [error, setError] = useState('');
   const [storyLoading, setStoryLoading] = useState(false);
   const [storyError, setStoryError] = useState('');
+  const [shareSaving, setShareSaving] = useState(false);
 
   const requestStory = useCallback(
     async (regenerate = false) => {
@@ -78,14 +83,37 @@ export default function RevealPage() {
     );
   }
 
+  async function handleToggleShare(allow) {
+    setShareSaving(true);
+    setStoryError('');
+    try {
+      const res = await updateRevealShareApi(code, revealId, allow);
+      setReveal((prev) =>
+        prev
+          ? {
+              ...prev,
+              allowSharingByA: res.allowSharingByA,
+              allowSharingByB: res.allowSharingByB,
+            }
+          : prev
+      );
+    } catch (err) {
+      setStoryError(err.message || 'Could not update sharing setting.');
+    } finally {
+      setShareSaving(false);
+    }
+  }
+
   return (
     <RevealStoryDeck
       reveal={reveal}
       roomCode={code}
       storyLoading={storyLoading}
       storyError={storyError}
+      shareSaving={shareSaving}
       onDismissStoryError={() => setStoryError('')}
       onRegenerateStory={() => requestStory(true)}
+      onToggleShare={handleToggleShare}
     />
   );
 }

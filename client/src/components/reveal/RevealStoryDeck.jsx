@@ -26,17 +26,23 @@ const slideVariants = {
 export default function RevealStoryDeck({
   reveal,
   roomCode,
-  storyLoading,
-  storyError,
+  isPublicView = false,
+  storyLoading = false,
+  storyError = '',
+  shareSaving = false,
   onDismissStoryError,
   onRegenerateStory,
+  onToggleShare,
 }) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [direction, setDirection] = useState(1);
 
   const slides = buildRevealSlides(reveal, {
     storyLoading,
+    isPublicView,
+    shareSaving,
     onRegenerateStory,
+    onToggleShare,
   });
 
   const safeIndex = Math.min(currentIndex, slides.length - 1);
@@ -97,10 +103,10 @@ export default function RevealStoryDeck({
 
           <div className="flex items-center justify-between text-xs">
             <Link
-              to={`/room/${roomCode}`}
+              to={isPublicView ? '/' : `/room/${roomCode}`}
               className="rounded-lg border border-zinc-800 bg-zinc-900/80 px-2.5 py-1 text-zinc-300 hover:bg-zinc-800"
             >
-              ← Room
+              {isPublicView ? '← TasteParty' : '← Room'}
             </Link>
             <span className="truncate px-2 font-medium text-zinc-400">
               {reveal.memberA.displayName} × {reveal.memberB.displayName}
@@ -157,10 +163,10 @@ export default function RevealStoryDeck({
             </button>
           ) : (
             <Link
-              to={`/room/${roomCode}`}
+              to={isPublicView ? '/' : `/room/${roomCode}`}
               className="flex-1 rounded-xl bg-emerald-500 py-2.5 text-center text-xs font-semibold text-zinc-950 transition hover:bg-emerald-400"
             >
-              Back to Room
+              {isPublicView ? 'Create Your Room' : 'Back to Room'}
             </Link>
           )}
         </footer>

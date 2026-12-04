@@ -1,4 +1,7 @@
+import { useState } from 'react';
 import { motion } from 'framer-motion';
+import { API_URL } from '../../api/config';
+import DuoShareCard from './DuoShareCard';
 
 function formatHour(hour) {
   if (typeof hour !== 'number' || hour < 0 || hour > 23) return '—';
@@ -416,7 +419,7 @@ function Tier2Slide({ reveal }) {
   );
 }
 
-function DuetPlaylistSlide({ reveal, storyLoading, onRegenerateStory }) {
+function DuetPlaylistSlide({ reveal, storyLoading, isPublicView, onRegenerateStory }) {
   const { aiStory } = reveal;
   const tracks = aiStory?.duetPlaylist?.tracks || [];
 
@@ -452,16 +455,104 @@ function DuetPlaylistSlide({ reveal, storyLoading, onRegenerateStory }) {
         </div>
       )}
 
-      <div className="pt-2 flex justify-center">
-        <button
-          type="button"
-          disabled={storyLoading}
-          onClick={onRegenerateStory}
-          className="rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-2 text-xs font-medium text-zinc-200 transition hover:bg-zinc-800 disabled:opacity-50"
-        >
-          {storyLoading ? 'Generating Story...' : 'Regenerate AI Story'}
-        </button>
+      {!isPublicView && (
+        <div className="pt-2 flex justify-center">
+          <button
+            type="button"
+            disabled={storyLoading}
+            onClick={onRegenerateStory}
+            className="rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-2 text-xs font-medium text-zinc-200 transition hover:bg-zinc-800 disabled:opacity-50"
+          >
+            {storyLoading ? 'Generating Story...' : 'Regenerate AI Story'}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ShareSlide({ reveal, isPublicView, shareSaving, onToggleShare }) {
+  const [copiedPublic, setCopiedPublic] = useState(false);
+
+  const bothOptedIn = Boolean(reveal.allowSharingByA && reveal.allowSharingByB);
+  const viewerAllowed =
+    reveal.viewerRole === 'A' ? Boolean(reveal.allowSharingByA) : Boolean(reveal.allowSharingByB);
+  const partnerName =
+    reveal.viewerRole === 'A' ? reveal.memberB.displayName : reveal.memberA.displayName;
+  const partnerAllowed =
+    reveal.viewerRole === 'A' ? Boolean(reveal.allowSharingByB) : Boolean(reveal.allowSharingByA);
+
+  const publicOgUrl = `${API_URL}/r/${reveal.revealId}`;
+
+  function handleCopyPublicLink() {
+    navigator.clipboard.writeText(publicOgUrl).then(() => {
+      setCopiedPublic(true);
+      setTimeout(() => setCopiedPublic(false), 2000);
+    });
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="text-center space-y-1">
+        <p className="text-xs font-semibold uppercase tracking-wider text-emerald-400">
+          Save &amp; Share
+        </p>
+        <h2 className="text-2xl font-bold text-white">Your Duo Card</h2>
       </div>
+
+      <DuoShareCard reveal={reveal} />
+
+      {!isPublicView && (
+        <div className="rounded-2xl border border-zinc-800 bg-zinc-900/70 p-4 space-y-3 text-xs">
+          <div className="space-y-1">
+            <p className="font-semibold text-zinc-200">Public Link (Both Must Opt In)</p>
+            <p className="text-zinc-400">
+              {bothOptedIn
+                ? 'Both of you opted in — your public link is live.'
+                : partnerAllowed
+                ? `${partnerName} opted in. Opt in below to unlock the public link.`
+                : viewerAllowed
+                ? `You opted in. Waiting for ${partnerName} to opt in too.`
+                : 'Private by default. Both friends must opt in to publish a link.'}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            disabled={shareSaving}
+            onClick={() => onToggleShare(!viewerAllowed)}
+            className={`w-full rounded-xl border px-3 py-2 font-medium transition disabled:opacity-50 ${
+              viewerAllowed
+                ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/20'
+                : 'border-zinc-700 bg-zinc-950 text-zinc-200 hover:bg-zinc-800'
+            }`}
+          >
+            {shareSaving
+              ? 'Updating...'
+              : viewerAllowed
+              ? 'Public Sharing Opted In ✓ (Click to Turn Off)'
+              : 'Opt In to Public Link'}
+          </button>
+
+          {bothOptedIn && (
+            <div className="flex gap-2 pt-1">
+              <button
+                type="button"
+                onClick={handleCopyPublicLink}
+                className="flex-1 rounded-xl border border-zinc-700 bg-zinc-950 px-3 py-2 font-medium text-zinc-200 hover:bg-zinc-800"
+              >
+                {copiedPublic ? 'Copied Link!' : 'Copy Public Link'}
+              </button>
+              <a
+                href={`/r/${reveal.revealId}`}
+                className="rounded-xl bg-zinc-800 px-3 py-2 font-medium text-white hover:bg-zinc-700"
+              >
+                Preview ↗
+              </a>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -469,7 +560,10 @@ function DuetPlaylistSlide({ reveal, storyLoading, onRegenerateStory }) {
 /**
  * Build the ordered list of slides for a Reveal (Tier 2 slide only when both uploaded).
  */
-export function buildRevealSlides(reveal, { storyLoading, onRegenerateStory }) {
+export function buildRevealSlides(
+  reveal,
+  { storyLoading, isPublicView = false, shareSaving = false, onRegenerateStory, onToggleShare }
+) {
   const slides = [
     {
       id: 'intro',
@@ -506,7 +600,20 @@ export function buildRevealSlides(reveal, { storyLoading, onRegenerateStory }) {
       <DuetPlaylistSlide
         reveal={reveal}
         storyLoading={storyLoading}
+        isPublicView={isPublicView}
         onRegenerateStory={onRegenerateStory}
+      />
+    ),
+  });
+
+  slides.push({
+    id: 'share',
+    render: () => (
+      <ShareSlide
+        reveal={reveal}
+        isPublicView={isPublicView}
+        shareSaving={shareSaving}
+        onToggleShare={onToggleShare}
       />
     ),
   });
