@@ -6,6 +6,7 @@ import authRoutes from './routes/auth.js';
 import snapshotRoutes from './routes/snapshots.js';
 import roomRoutes from './routes/rooms.js';
 import revealRoutes from './routes/reveals.js';
+import publicShareRoutes from './routes/publicShare.js';
 
 const app = express();
 
@@ -26,6 +27,7 @@ app.use('/auth', authRoutes);
 app.use('/api/snapshots', snapshotRoutes);
 app.use('/api/rooms', roomRoutes);
 app.use('/api/reveals', revealRoutes);
+app.use('/r', publicShareRoutes);
 
 async function startServer() {
   try {
