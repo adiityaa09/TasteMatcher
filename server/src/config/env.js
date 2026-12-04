@@ -13,10 +13,12 @@ export const env = {
   port: Number(process.env.PORT) || 5000,
   spotifyClientId: process.env.SPOTIFY_CLIENT_ID || '',
   spotifyClientSecret: process.env.SPOTIFY_CLIENT_SECRET || '',
-  spotifyRedirectUri: process.env.SPOTIFY_REDIRECT_URI || 'http://127.0.0.1:5000/auth/callback',
+  spotifyRedirectUri: (
+    process.env.SPOTIFY_REDIRECT_URI || 'http://127.0.0.1:5000/auth/callback'
+  ).trim(),
   mongodbUri: process.env.MONGODB_URI || '',
   llmApiKey: process.env.LLM_API_KEY || '',
-  clientUrl: process.env.CLIENT_URL || 'http://127.0.0.1:5173',
+  clientUrl: (process.env.CLIENT_URL || 'http://127.0.0.1:5173').trim().replace(/\/+$/, ''),
 };
 
 export function assertSpotifyEnv() {

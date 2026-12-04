@@ -10,6 +10,9 @@ import publicShareRoutes from './routes/publicShare.js';
 
 const app = express();
 
+// Trust the first reverse proxy (Render/Railway) so express-rate-limit reads client IPs safely
+app.set('trust proxy', 1);
+
 app.use(
   cors({
     origin: env.clientUrl,
