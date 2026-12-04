@@ -222,5 +222,90 @@ router.post('/:revealId/story', aiRateLimiter, async (req, res) => {
   }
 });
 
+/**
+ * POST /api/reveals/:revealId/share
+ * Toggle one participant's opt-in for public sharing.
+ */
+router.post('/:revealId/share', async (req, res) => {
+  const { revealId } = req.params;
+  if (!ID_REGEX.test(revealId)) {
+    return res.status(400).json({ error: 'Invalid reveal ID.' });
+  }
+
+  if (typeof req.body?.allow !== 'boolean') {
+    return res.status(400).json({ error: 'allow must be a boolean.' });
+  }
+
+  const memberToken = req.get('x-member-token') || '';
+
+  try {
+    const reveal = await Reveal.findOne({ revealId });
+    if (!reveal) {
+      return res.status(404).json({ error: 'Reveal not found.' });
+    }
+
+    const role = await authorizeRevealParticipant(reveal, memberToken);
+    if (!role) {
+      return res.status(403).json({
+        error: 'Only the two people in this reveal can change sharing settings.',
+      });
+    }
+
+    if (role === 'A') {
+      reveal.allowSharingByA = req.body.allow;
+    } else {
+      reveal.allowSharingByB = req.body.allow;
+    }
+
+    await reveal.save();
+
+    return res.json({
+      allowSharingByA: reveal.allowSharingByA,
+      allowSharingByB: reveal.allowSharingByB,
+      isPublic: Boolean(reveal.allowSharingByA && reveal.allowSharingByB),
+    });
+  } catch (err) {
+    console.error('Update reveal sharing error:', err.message);
+    return res.status(500).json({ error: 'Failed to update sharing preference.' });
+  }
+});
+
+/**
+ * GET /api/reveals/:revealId/public
+ * Fetch a Reveal publicly ONLY if both members opted in.
+ */
+router.get('/:revealId/public', async (req, res) => {
+  const { revealId } = req.params;
+  if (!ID_REGEX.test(revealId)) {
+    return res.status(400).json({ error: 'Invalid reveal ID.' });
+  }
+
+  try {
+    const reveal = await Reveal.findOne({ revealId }).lean();
+    if (!reveal) {
+      return res.status(404).json({ error: 'Reveal not found.' });
+    }
+
+    if (!reveal.allowSharingByA || !reveal.allowSharingByB) {
+      return res.status(403).json({
+        error: 'Both people must opt in before this reveal link is public.',
+      });
+    }
+
+    return res.json({
+      revealId: reveal.revealId,
+      memberA: { displayName: reveal.memberA.displayName },
+      memberB: { displayName: reveal.memberB.displayName },
+      metrics: reveal.metrics,
+      aiStory: reveal.aiStory,
+      isPublic: true,
+      createdAt: reveal.createdAt,
+    });
+  } catch (err) {
+    console.error('Get public reveal error:', err.message);
+    return res.status(500).json({ error: 'Failed to load public reveal.' });
+  }
+});
+
 export default router;
 export { authorizeRevealParticipant };
