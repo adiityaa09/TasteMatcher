@@ -47,3 +47,26 @@ export async function generateRevealStoryApi(roomCode, revealId, regenerate = fa
   );
   return parseJsonOrThrow(response, 'Could not generate AI story.');
 }
+
+export async function updateRevealShareApi(roomCode, revealId, allow) {
+  const member = getRoomMember(roomCode);
+  const response = await fetch(
+    `${API_URL}/api/reveals/${encodeURIComponent(revealId)}/share`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-member-token': member?.memberToken || '',
+      },
+      body: JSON.stringify({ allow }),
+    }
+  );
+  return parseJsonOrThrow(response, 'Could not update sharing setting.');
+}
+
+export async function fetchPublicRevealApi(revealId) {
+  const response = await fetch(
+    `${API_URL}/api/reveals/${encodeURIComponent(revealId)}/public`
+  );
+  return parseJsonOrThrow(response, 'Could not load public reveal.');
+}
