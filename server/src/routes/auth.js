@@ -177,12 +177,21 @@ router.get('/callback', async (req, res) => {
 
     return res.redirect(`${env.clientUrl}/auth/callback?${params.toString()}`);
   } catch (err) {
-    console.error('Auth callback error:', err.message);
-    return redirectWithError(
-      res,
-      'Failed to fetch your Spotify data. Please try again.',
-      stateEntry.roomCode
-    );
+    console.error('Auth callback error:', err.status || '', err.message);
+
+    let friendlyMessage = 'Failed to fetch your Spotify data. Please try again.';
+    if (err.status === 403) {
+      friendlyMessage =
+        'Spotify denied access (403). Make sure the exact Spotify account email (matching capitalization at spotify.com/account) is added in Spotify Dashboard User Management, then retry in an Incognito window — or use "Join with Spotify History JSON".';
+    } else if (err.status === 429) {
+      friendlyMessage = 'Spotify is temporarily rate-limiting requests (429). Wait 30 seconds and try again.';
+    } else if (err.status === 400 || err.status === 401) {
+      friendlyMessage = `Spotify login session failed (${err.status}). Please try connecting again.`;
+    } else if (err.status) {
+      friendlyMessage = `Spotify returned error ${err.status}. Please try again or join with JSON.`;
+    }
+
+    return redirectWithError(res, friendlyMessage, stateEntry.roomCode);
   }
 });
 
