@@ -7,8 +7,8 @@
    - `client/src/api/snapshots.js`, `client/src/pages/AuthCallbackPage.jsx`, `client/src/pages/SharePage.jsx`, `client/src/utils/deleteTokens.js`
 
 2. **Rooms** — **Done**
-   - `server/src/models/Room.js`, `server/src/routes/rooms.js`, `server/src/routes/auth.js`, `server/src/utils/ids.js`
-   - `client/src/api/rooms.js`, `client/src/pages/HomePage.jsx`, `client/src/pages/RoomPage.jsx`, `client/src/utils/roomTokens.js`
+   - `server/src/models/Room.js`, `server/src/routes/rooms.js` (including `POST /api/rooms/:code/join-json`), `server/src/routes/auth.js`, `server/src/utils/ids.js`
+   - `client/src/api/rooms.js`, `client/src/pages/HomePage.jsx`, `client/src/pages/RoomPage.jsx`, `client/src/components/JoinJsonCard.jsx`, `client/src/utils/roomTokens.js`
 
 3. **Optional Listening-History Upload (Tier 2)** — **Done**
    - `client/src/utils/streamingHistoryParser.js`, `client/src/components/Tier2UploadCard.jsx`, `client/src/pages/RoomPage.jsx`
@@ -18,7 +18,7 @@
    - `server/src/services/compare.js`, `server/src/models/Reveal.js`, `server/src/routes/reveals.js` (`POST /api/reveals`, `GET /api/reveals/:revealId`)
    - `client/src/api/reveals.js`, `client/src/pages/RoomPage.jsx`
 
-5. **AI Storyteller** — **Done (backend complete; not yet wired to UI or live-tested)**
+5. **AI Storyteller** — **Done**
    - `server/src/prompts/revealPrompts.js`, `server/src/services/llm.js`, `server/src/services/spotify.js` (`verifySpotifyTrack`), `server/src/routes/reveals.js` (`POST /api/reveals/:revealId/story`)
    - `client/src/api/reveals.js` (`generateRevealStoryApi`)
 
