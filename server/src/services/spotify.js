@@ -23,6 +23,13 @@ export function buildSpotifyAuthUrl(state) {
   return `${SPOTIFY_AUTH_URL}?${params.toString()}`;
 }
 
+function createSpotifyError(message, status, body = '') {
+  const err = new Error(message);
+  err.status = status;
+  err.spotifyBody = body;
+  return err;
+}
+
 /**
  * Exchange an authorization `code` for a short-lived access token.
  * We keep the client secret strictly on the backend and never store the token.
@@ -51,7 +58,11 @@ export async function exchangeCodeForToken(code) {
 
   if (!response.ok) {
     const errorText = await response.text();
-    throw new Error(`Spotify token exchange failed (${response.status}): ${errorText}`);
+    throw createSpotifyError(
+      `Spotify token exchange failed (${response.status}): ${errorText}`,
+      response.status,
+      errorText
+    );
   }
 
   const data = await response.json();
@@ -70,11 +81,16 @@ export async function fetchSpotifyDisplayName(accessToken) {
 
   if (!response.ok) {
     const errorText = await response.text();
-    throw new Error(`Spotify profile fetch failed (${response.status}): ${errorText}`);
+    throw createSpotifyError(
+      `Spotify profile fetch failed (${response.status}): ${errorText}`,
+      response.status,
+      errorText
+    );
   }
 
   const profile = await response.json();
-  return profile.display_name || profile.id || 'Spotify Listener';
+  const cleanName = String(profile.display_name || profile.id || '').trim();
+  return cleanName || 'Spotify Listener';
 }
 
 async function fetchTopItems(accessToken, type, timeRange) {
@@ -87,9 +103,14 @@ async function fetchTopItems(accessToken, type, timeRange) {
 
   if (!response.ok) {
     const errorText = await response.text();
-    throw new Error(`Spotify top ${type} (${timeRange}) failed (${response.status}): ${errorText}`);
+    throw createSpotifyError(
+      `Spotify top ${type} (${timeRange}) failed (${response.status}): ${errorText}`,
+      response.status,
+      errorText
+    );
   }
 
+  if (response.status === 204) return [];
   const data = await response.json();
   return data.items || [];
 }
@@ -122,12 +143,24 @@ export function buildGenreCounts(topArtists) {
  * in one shot, then derive genre counts.
  */
 export async function fetchUserTasteSnapshot(accessToken) {
-  const [displayName, ...topResults] = await Promise.all([
+  const [displayName, settledTop] = await Promise.all([
     fetchSpotifyDisplayName(accessToken),
-    ...TIME_RANGES.map((range) => fetchTopItems(accessToken, 'artists', range)),
-    ...TIME_RANGES.map((range) => fetchTopItems(accessToken, 'tracks', range)),
+    Promise.allSettled([
+      ...TIME_RANGES.map((range) => fetchTopItems(accessToken, 'artists', range)),
+      ...TIME_RANGES.map((range) => fetchTopItems(accessToken, 'tracks', range)),
+    ]),
   ]);
 
+  const rejected = settledTop.filter((r) => r.status === 'rejected').map((r) => r.reason);
+  const authError = rejected.find((err) => err?.status === 401 || err?.status === 403);
+  if (authError) {
+    throw authError;
+  }
+  if (rejected.length === settledTop.length) {
+    throw rejected[0];
+  }
+
+  const topResults = settledTop.map((r) => (r.status === 'fulfilled' ? r.value : []));
   const artistLists = topResults.slice(0, TIME_RANGES.length);
   const trackLists = topResults.slice(TIME_RANGES.length);
 
@@ -135,6 +168,7 @@ export async function fetchUserTasteSnapshot(accessToken) {
   artistLists.forEach((items, rangeIdx) => {
     const timeRange = TIME_RANGES[rangeIdx];
     items.forEach((artist, idx) => {
+      if (!artist?.id || !artist?.name) return;
       topArtists.push({
         id: artist.id,
         name: artist.name,
@@ -151,10 +185,11 @@ export async function fetchUserTasteSnapshot(accessToken) {
   trackLists.forEach((items, rangeIdx) => {
     const timeRange = TIME_RANGES[rangeIdx];
     items.forEach((track, idx) => {
+      if (!track?.id || !track?.name) return;
       topTracks.push({
         id: track.id,
         name: track.name,
-        artistNames: (track.artists || []).map((a) => a.name),
+        artistNames: (track.artists || []).map((a) => a.name).filter(Boolean),
         albumImage: track.album?.images?.[0]?.url || '',
         releaseDate: track.album?.release_date || '',
         timeRange,
