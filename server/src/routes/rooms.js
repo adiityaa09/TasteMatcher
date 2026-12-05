@@ -2,7 +2,8 @@ import express from 'express';
 import { Reveal } from '../models/Reveal.js';
 import { Room } from '../models/Room.js';
 import { Snapshot } from '../models/Snapshot.js';
-import { randomRoomCode, randomToken } from '../utils/ids.js';
+import { buildSnapshotFromJsonSummary } from '../services/spotify.js';
+import { randomId, randomRoomCode, randomToken } from '../utils/ids.js';
 
 const router = express.Router();
 const ROOM_CODE_REGEX = /^[A-Z0-9]{6}$/;
@@ -14,6 +15,15 @@ async function createUniqueRoomCode() {
     if (!exists) return candidate;
   }
   throw new Error('Could not generate a unique room code.');
+}
+
+async function createUniqueShareId() {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const candidate = randomId(8);
+    const exists = await Snapshot.exists({ shareId: candidate });
+    if (!exists) return candidate;
+  }
+  throw new Error('Could not generate a unique share ID.');
 }
 
 function formatPublicRoom(room, currentMemberId, isHost, myReveals = []) {
@@ -192,6 +202,100 @@ function validateTier2Aggregates(body) {
     },
   };
 }
+
+/**
+ * POST /api/rooms/:code/join-json
+ * Join a room using browser-parsed Spotify history aggregates (no Spotify OAuth required).
+ */
+router.post('/:code/join-json', async (req, res) => {
+  const code = String(req.params.code || '').toUpperCase();
+  if (!ROOM_CODE_REGEX.test(code)) {
+    return res.status(400).json({ error: 'Invalid room code format.' });
+  }
+
+  if (req.body?.consentAccepted !== true) {
+    return res.status(400).json({ error: 'You must accept the room comparison consent before joining.' });
+  }
+
+  const displayName = typeof req.body?.displayName === 'string' ? req.body.displayName.trim() : '';
+  if (!displayName || displayName.length > 50) {
+    return res.status(400).json({ error: 'Display name must be between 1 and 50 characters.' });
+  }
+
+  const rawArtists = Array.isArray(req.body?.topArtists) ? req.body.topArtists.slice(0, 10) : [];
+  const rawTracks = Array.isArray(req.body?.topTracks) ? req.body.topTracks.slice(0, 10) : [];
+  const artists = rawArtists
+    .map((a) => ({ name: String(a?.name || '').trim().slice(0, 120) }))
+    .filter((a) => a.name);
+  const tracks = rawTracks
+    .map((t) => ({
+      name: String(t?.name || '').trim().slice(0, 160),
+      artistName: String(t?.artistName || '').trim().slice(0, 120),
+    }))
+    .filter((t) => t.name && t.artistName);
+
+  if (artists.length === 0 && tracks.length === 0) {
+    return res.status(400).json({ error: 'Uploaded JSON had no playable music tracks.' });
+  }
+
+  const tier2Validation = validateTier2Aggregates(req.body?.tier2Stats);
+  if (typeof tier2Validation === 'string') {
+    return res.status(400).json({ error: tier2Validation });
+  }
+
+  let createdShareId = '';
+  try {
+    const room = await Room.findOne({ code }).select('+members.memberToken');
+    if (!room) {
+      return res.status(404).json({ error: 'Room not found.' });
+    }
+    if (room.members.length >= 10) {
+      return res.status(409).json({ error: 'This room is already full (10/10 members).' });
+    }
+
+    const tasteData = await buildSnapshotFromJsonSummary({ displayName, artists, tracks });
+    const shareId = await createUniqueShareId();
+    const deleteToken = randomToken(24);
+    createdShareId = shareId;
+
+    await Snapshot.create({
+      shareId,
+      displayName: tasteData.displayName,
+      topArtists: tasteData.topArtists,
+      topTracks: tasteData.topTracks,
+      genres: tasteData.genres,
+      aiSummary: null,
+      deleteToken,
+    });
+
+    const memberId = randomId(8);
+    const memberToken = randomToken(24);
+
+    room.members.push({
+      memberId,
+      displayName: tasteData.displayName,
+      snapshotShareId: shareId,
+      consentAccepted: true,
+      memberToken,
+      tier2Stats: tier2Validation.value,
+    });
+    await room.save();
+
+    return res.status(201).json({
+      roomCode: room.code,
+      memberId,
+      memberToken,
+      shareId,
+      deleteToken,
+    });
+  } catch (err) {
+    if (createdShareId) {
+      await Snapshot.deleteOne({ shareId: createdShareId }).catch(() => {});
+    }
+    console.error('Join with JSON error:', err.message);
+    return res.status(500).json({ error: 'Failed to join room with JSON history.' });
+  }
+});
 
 /**
  * POST /api/rooms/:code/members/:memberId/tier2
