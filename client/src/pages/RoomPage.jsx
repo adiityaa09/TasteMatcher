@@ -4,6 +4,7 @@ import { API_URL } from '../api/config';
 import { createRevealApi } from '../api/reveals';
 import { deleteRoomApi, fetchRoom, removeRoomMemberApi } from '../api/rooms';
 import ErrorBanner from '../components/ErrorBanner';
+import JoinJsonCard from '../components/JoinJsonCard';
 import Tier2UploadCard from '../components/Tier2UploadCard';
 import { removeHostToken, removeRoomMember } from '../utils/roomTokens';
 
@@ -15,6 +16,7 @@ export default function RoomPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [consentChecked, setConsentChecked] = useState(false);
+  const [showJsonJoin, setShowJsonJoin] = useState(false);
   const [copied, setCopied] = useState(false);
   const [busyAction, setBusyAction] = useState(false);
   const [revealingId, setRevealingId] = useState('');
@@ -202,6 +204,28 @@ export default function RoomPage() {
               >
                 Connect Spotify &amp; Join Room
               </button>
+
+              <div className="flex items-center gap-3 text-[11px] uppercase tracking-wider text-zinc-500">
+                <span className="h-px flex-1 bg-zinc-800" />
+                <span>or</span>
+                <span className="h-px flex-1 bg-zinc-800" />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowJsonJoin((prev) => !prev)}
+                className="w-full rounded-xl border border-zinc-700 bg-zinc-950 px-4 py-2.5 text-xs font-medium text-zinc-200 transition hover:bg-zinc-800"
+              >
+                {showJsonJoin ? 'Hide JSON Upload' : 'Join with Spotify History JSON'}
+              </button>
+
+              {showJsonJoin && (
+                <JoinJsonCard
+                  roomCode={room.code}
+                  consentChecked={consentChecked}
+                  onJoined={loadRoom}
+                />
+              )}
             </>
           )}
         </section>
