@@ -260,3 +260,127 @@ export async function verifySpotifyTrack(songName, artistName) {
     return null;
   }
 }
+
+function slugId(prefix, text) {
+  const clean = String(text || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 48);
+  return `${prefix}:${clean || 'unknown'}`;
+}
+
+async function searchArtistMetadata(artistName, rank) {
+  const cleanName = String(artistName || '').trim();
+  const fallback = {
+    id: slugId('artist', cleanName),
+    name: cleanName,
+    image: '',
+    genres: [],
+    popularity: 0,
+    timeRange: 'long_term',
+    rank,
+  };
+
+  try {
+    const token = await getAppAccessToken();
+    const url = `${SPOTIFY_API_BASE}/search?q=${encodeURIComponent(cleanName)}&type=artist&limit=1`;
+    const response = await fetch(url, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!response.ok) return fallback;
+
+    const data = await response.json();
+    const item = data.artists?.items?.[0];
+    if (!item) return fallback;
+
+    return {
+      id: item.id,
+      name: item.name,
+      image: item.images?.[0]?.url || '',
+      genres: item.genres || [],
+      popularity: typeof item.popularity === 'number' ? item.popularity : 0,
+      timeRange: 'long_term',
+      rank,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+async function searchTrackMetadata(trackName, artistName, rank) {
+  const cleanTrack = String(trackName || '').trim();
+  const cleanArtist = String(artistName || '').trim();
+  const fallback = {
+    id: slugId('track', `${cleanTrack}-${cleanArtist}`),
+    name: cleanTrack,
+    artistNames: cleanArtist ? [cleanArtist] : [],
+    albumImage: '',
+    releaseDate: '',
+    timeRange: 'long_term',
+    rank,
+  };
+
+  try {
+    const token = await getAppAccessToken();
+    const query = cleanArtist ? `track:${cleanTrack} artist:${cleanArtist}` : cleanTrack;
+    const url = `${SPOTIFY_API_BASE}/search?q=${encodeURIComponent(query)}&type=track&limit=1`;
+    const response = await fetch(url, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+
+    let item = null;
+    if (response.ok) {
+      const data = await response.json();
+      item = data.tracks?.items?.[0] || null;
+    }
+
+    if (!item && cleanArtist) {
+      const looseUrl = `${SPOTIFY_API_BASE}/search?q=${encodeURIComponent(
+        `${cleanTrack} ${cleanArtist}`
+      )}&type=track&limit=1`;
+      const looseRes = await fetch(looseUrl, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (looseRes.ok) {
+        const looseData = await looseRes.json();
+        item = looseData.tracks?.items?.[0] || null;
+      }
+    }
+
+    if (!item) return fallback;
+
+    return {
+      id: item.id,
+      name: item.name,
+      artistNames: (item.artists || []).map((a) => a.name),
+      albumImage: item.album?.images?.[0]?.url || '',
+      releaseDate: item.album?.release_date || '',
+      timeRange: 'long_term',
+      rank,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+/**
+ * Enrich browser-parsed top artists & tracks via public Spotify catalog search
+ * so JSON-only members match OAuth members by real Spotify IDs and album art.
+ */
+export async function buildSnapshotFromJsonSummary({ displayName, artists, tracks }) {
+  const [topArtists, topTracks] = await Promise.all([
+    Promise.all(artists.slice(0, 10).map((a, idx) => searchArtistMetadata(a.name, idx + 1))),
+    Promise.all(
+      tracks.slice(0, 10).map((t, idx) => searchTrackMetadata(t.name, t.artistName, idx + 1))
+    ),
+  ]);
+
+  const genres = buildGenreCounts(topArtists);
+  return {
+    displayName,
+    topArtists,
+    topTracks,
+    genres,
+  };
+}
