@@ -69,3 +69,15 @@ export async function saveTier2StatsApi(code, memberId, aggregates) {
   );
   return parseJsonOrThrow(response, 'Failed to save extended listening stats.');
 }
+
+export async function joinRoomWithJsonApi(code, payload) {
+  const response = await fetch(
+    `${API_URL}/api/rooms/${encodeURIComponent(code)}/join-json`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }
+  );
+  return parseJsonOrThrow(response, 'Failed to join room with JSON.');
+}
